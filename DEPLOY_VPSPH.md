@@ -1,0 +1,73 @@
+# Deploy VPSPH - Clinserv Gestao
+
+## 1. Enviar o pacote
+
+Copie `clinserv-vpsph-package.zip` para a VPS e extraia em uma pasta, por exemplo:
+
+```bash
+mkdir -p ~/clinserv
+unzip clinserv-vpsph-package.zip -d ~/clinserv
+cd ~/clinserv
+```
+
+## 2. Configurar ambiente
+
+```bash
+cp .env.example .env
+nano .env
+```
+
+Ajuste obrigatoriamente:
+
+```env
+POSTGRES_PASSWORD=troque-esta-senha
+DATABASE_URL=postgresql+psycopg://clinserv:troque-esta-senha@postgres:5432/clinserv
+SECRET_KEY=gere-uma-chave-longa
+BACKEND_CORS_ORIGINS=["https://seudominio.com.br"]
+NEXT_PUBLIC_API_URL=https://seudominio.com.br/api
+```
+
+Para NFS-e Cubatao via WSInterface:
+
+```env
+NFSE_SEND_ENABLED=false
+NFSE_AUTH_MODE=WSINTERFACE
+NFSE_WS_USER=usuario-do-painel
+NFSE_WS_PASSWORD=senha-do-painel
+```
+
+Mantenha `NFSE_SEND_ENABLED=false` ate validar o preview XML em uma OS real.
+
+## 3. Subir containers
+
+```bash
+docker compose --env-file .env config
+docker compose --env-file .env up --build -d
+```
+
+## 4. Validar
+
+```bash
+docker compose ps
+curl http://localhost:8000/api/health
+```
+
+Acesse o frontend pela porta `3000`, ou configure um proxy reverso para o dominio.
+
+Usuario inicial:
+
+```text
+admin@clinserv.com.br
+clinserv123
+```
+
+Troque a senha antes de uso real.
+
+## 5. Primeiro teste fiscal seguro
+
+1. Cadastre um cliente com dados fiscais completos.
+2. Crie uma OS com valor pequeno.
+3. Gere a NFS-e.
+4. Clique em validar XML.
+5. Confira erros e avisos.
+6. Ative `NFSE_SEND_ENABLED=true` somente depois do preview estar correto.

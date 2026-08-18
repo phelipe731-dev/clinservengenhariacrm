@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #edf3f8;
+  --foreground: #0b1726;
+  --sidebar: #071e2e;
+  --sidebar-border: rgba(148, 184, 211, 0.12);
+  --panel: rgba(255, 255, 255, 0.86);
+  --panel-strong: #ffffff;
+  --line: #d7e2ee;
+  --muted: #6a7b8f;
+  --primary: #0369a1;
+  --primary-soft: #d9effc;
+  --accent: #14b8a6;
+  --danger: #ef4444;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: var(--foreground);
+  background:
+    radial-gradient(circle at top left, rgba(3, 105, 161, 0.08), transparent 28%),
+    linear-gradient(180deg, #f6f9fc 0%, var(--background) 100%);
+  font-family: var(--font-body), sans-serif;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-display), sans-serif;
+}
+
+code,
+pre,
+.font-mono {
+  font-family: var(--font-mono), monospace;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}

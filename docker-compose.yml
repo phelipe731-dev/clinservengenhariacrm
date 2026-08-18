@@ -1,0 +1,69 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-clinserv}
+      POSTGRES_USER: ${POSTGRES_USER:-clinserv}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-clinserv}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-clinserv} -d ${POSTGRES_DB:-clinserv}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://clinserv:clinserv@postgres:5432/clinserv}
+      SECRET_KEY: ${SECRET_KEY:-replace-with-a-long-random-secret}
+      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-["http://localhost:3000"]}
+      NFSE_PROVIDER: ${NFSE_PROVIDER:-CUBATAO_NOTA_FISCAL_NACIONAL}
+      NFSE_WSDL_URL: ${NFSE_WSDL_URL:-https://pm-cubatao.smarapd.com.br/tbw/services/NotaFiscalNacional?wsdl}
+      NFSE_SERVICE_URL: ${NFSE_SERVICE_URL:-https://pm-cubatao.smarapd.com.br/tbw/services/NotaFiscalNacional}
+      NFSE_AUTH_MODE: ${NFSE_AUTH_MODE:-WSINTERFACE}
+      NFSE_WSINTERFACE_URL: ${NFSE_WSINTERFACE_URL:-https://pm-cubatao.smarapd.com.br/tbw/services/WSInterface}
+      NFSE_WS_USER: ${NFSE_WS_USER:-}
+      NFSE_WS_PASSWORD: ${NFSE_WS_PASSWORD:-}
+      NFSE_WS_PASSWORD_HASH: ${NFSE_WS_PASSWORD_HASH:-}
+      NFSE_SEND_ENABLED: ${NFSE_SEND_ENABLED:-false}
+      NFSE_HTTP_TIMEOUT_SECONDS: ${NFSE_HTTP_TIMEOUT_SECONDS:-30}
+      NFSE_ISSUER_CNPJ: ${NFSE_ISSUER_CNPJ:-55996217000195}
+      NFSE_ISSUER_MUNICIPAL_REGISTRATION: ${NFSE_ISSUER_MUNICIPAL_REGISTRATION:-40742}
+      NFSE_ISSUER_MUNICIPALITY_CODE: ${NFSE_ISSUER_MUNICIPALITY_CODE:-3513504}
+      NFSE_DEFAULT_SERIES: ${NFSE_DEFAULT_SERIES:-49999}
+      NFSE_DEFAULT_SERVICE_ITEM: ${NFSE_DEFAULT_SERVICE_ITEM:-14.01}
+      NFSE_DEFAULT_SERVICE_CITY_CODE: ${NFSE_DEFAULT_SERVICE_CITY_CODE:-3513504}
+      NFSE_DEFAULT_ISS_WITHHELD: ${NFSE_DEFAULT_ISS_WITHHELD:-2}
+      NFSE_DEFAULT_TAX_RATE: ${NFSE_DEFAULT_TAX_RATE:-2.14}
+      NFSE_DEFAULT_OPTANTE_SIMPLES: ${NFSE_DEFAULT_OPTANTE_SIMPLES:-2}
+      NFSE_DEFAULT_INCENTIVO_FISCAL: ${NFSE_DEFAULT_INCENTIVO_FISCAL:-2}
+      NFSE_DEFAULT_EXIGIBILIDADE_ISS: ${NFSE_DEFAULT_EXIGIBILIDADE_ISS:-1}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head &&
+             python -m app.db.seed &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api}
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
