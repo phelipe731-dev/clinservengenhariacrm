@@ -3,6 +3,7 @@
 set -euo pipefail
 
 docker_bin=""
+docker_sock="/var/run/docker.sock"
 
 if command -v docker >/dev/null 2>&1; then
   docker_bin="$(command -v docker)"
@@ -19,7 +20,15 @@ if [[ -z "$docker_bin" ]]; then
   exit 1
 fi
 
-if "$docker_bin" compose version >/dev/null 2>&1; then
+if [[ "$(id -u)" -eq 0 ]]; then
+  exec "$docker_bin" compose "$@"
+fi
+
+if [[ -S "$docker_sock" && -w "$docker_sock" ]]; then
+  exec "$docker_bin" compose "$@"
+fi
+
+if [[ ! -S "$docker_sock" ]]; then
   exec "$docker_bin" compose "$@"
 fi
 
