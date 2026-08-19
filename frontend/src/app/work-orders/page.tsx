@@ -3,7 +3,7 @@
 import { ClipboardList, FileText, Package, UserRound, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { CompactMetrics } from "@/components/compact-metrics";
 import { CustomerCreateModal } from "@/components/customer-create-modal";
@@ -171,7 +171,7 @@ function parsePositiveInt(value: string | null): number {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
 }
 
-export default function WorkOrdersPage() {
+function WorkOrdersPageContent() {
   const searchParams = useSearchParams();
   const handledSearchRef = useRef("");
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -914,5 +914,19 @@ export default function WorkOrdersPage() {
         </div>
       )}
     </ProtectedPage>
+  );
+}
+
+export default function WorkOrdersPage() {
+  return (
+    <Suspense
+      fallback={
+        <ProtectedPage>
+          {() => <div className="text-sm text-slate-500">Carregando ordens de servico...</div>}
+        </ProtectedPage>
+      }
+    >
+      <WorkOrdersPageContent />
+    </Suspense>
   );
 }
