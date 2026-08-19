@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 
-type MetricTone = "default" | "green" | "yellow" | "red" | "blue";
+type MetricTone = "default" | "green" | "yellow" | "red" | "blue" | "slate";
 
 type MetricItem = {
   label: string;
@@ -15,6 +15,7 @@ const toneClasses: Record<MetricTone, string> = {
   green: "text-emerald-700 bg-emerald-50",
   yellow: "text-amber-700 bg-amber-50",
   red: "text-rose-700 bg-rose-50",
+  slate: "text-slate-600 bg-slate-100",
 };
 
 export function CompactMetrics({ items }: { items: MetricItem[] }) {

@@ -72,7 +72,7 @@ export default function DemandDetailPage() {
               <>
                 <CompactMetrics
                   items={[
-                    { label: "prioridade", value: demandPriorityLabel(demand.priority), icon: AlertTriangle, tone: demandPriorityTone(demand.priority) === "slate" ? "default" : demandPriorityTone(demand.priority) },
+                    { label: "prioridade", value: demandPriorityLabel(demand.priority), icon: AlertTriangle, tone: demandPriorityTone(demand.priority) },
                     { label: "responsavel", value: demand.assigned_user_name || "Nao definido", icon: UserRound, tone: "blue" },
                     { label: "origem", value: demand.origin, icon: LifeBuoy, tone: "default" },
                     { label: "atualizada", value: formatDateTime(demand.updated_at), icon: ClipboardList, tone: "green" },
