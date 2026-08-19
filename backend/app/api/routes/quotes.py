@@ -38,6 +38,8 @@ def create_quote(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cliente nao encontrado")
     if payload.work_order_id and not db.get(WorkOrder, payload.work_order_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="OS nao encontrada")
+    if not payload.items:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="O orcamento precisa ter pelo menos um item")
 
     items_payload = [item.model_dump() for item in payload.items]
     totals = quote_totals(items_payload, payload.discount_value)

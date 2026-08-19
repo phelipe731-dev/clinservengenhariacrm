@@ -2,7 +2,7 @@ import type { CurrentUser } from "@/types/auth";
 import type { Customer, CustomerDetail, CustomerUnit, Demand, DemandDetail, Equipment, EquipmentDetail, FiscalInvoice, FiscalInvoicePreview, InventoryItem, InventoryItemDetail, Purchase, Quote, QuoteDetail, QuoteItem, ScheduleEntry, ScheduleEntryDetail, StockMovement, Supplier, WorkOrder, WorkOrderDetail, WorkOrderPart, WorkOrderReservation } from "@/types/crm";
 import type { DashboardResponse } from "@/types/dashboard";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 const TOKEN_KEY = "clinserv_token";
 
 export function getStoredToken(): string | null {
@@ -20,14 +20,21 @@ export function clearToken(): void {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init.headers
-    }
-  });
+  const url = `${API_BASE_URL}${path}`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers
+      }
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Erro de rede";
+    throw new Error(`Falha de conexao com a API em ${url}: ${message}`);
+  }
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: "Erro inesperado" }));
@@ -92,6 +99,10 @@ export function createCustomer(payload: JsonRecord) {
   return request<Customer>("/customers", { method: "POST", body: JSON.stringify(payload) });
 }
 
+export function updateCustomer(customerId: number, payload: JsonRecord) {
+  return request<Customer>(`/customers/${customerId}`, { method: "PATCH", body: JSON.stringify(payload) });
+}
+
 export function fetchCustomerDetail(customerId: number) {
   return request<CustomerDetail>(`/customers/${customerId}`);
 }
@@ -102,6 +113,10 @@ export function fetchCustomerUnits(customerId: number) {
 
 export function createCustomerUnit(payload: JsonRecord) {
   return request<CustomerUnit>("/customers/units", { method: "POST", body: JSON.stringify(payload) });
+}
+
+export function updateCustomerUnit(unitId: number, payload: JsonRecord) {
+  return request<CustomerUnit>(`/customers/units/${unitId}`, { method: "PATCH", body: JSON.stringify(payload) });
 }
 
 export function fetchEquipments() {
@@ -263,6 +278,10 @@ export function createWorkOrder(payload: JsonRecord) {
   return request<WorkOrder>("/work-orders", { method: "POST", body: JSON.stringify(payload) });
 }
 
+export function updateWorkOrder(workOrderId: number, payload: JsonRecord) {
+  return request<WorkOrder>(`/work-orders/${workOrderId}`, { method: "PATCH", body: JSON.stringify(payload) });
+}
+
 export function fetchQuotes() {
   return request<Quote[]>("/quotes");
 }
@@ -281,4 +300,43 @@ export function workOrderPdfUrl(workOrderId: number): string {
 
 export function quotePdfUrl(quoteId: number): string {
   return `${API_BASE_URL}/quotes/${quoteId}/pdf`;
+}
+
+async function openProtectedFile(path: string): Promise<void> {
+  const token = getStoredToken();
+  const url = `${API_BASE_URL}${path}`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Erro de rede";
+    throw new Error(`Falha de conexao com a API em ${url}: ${message}`);
+  }
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: "Erro inesperado" }));
+    throw new Error(extractErrorMessage(error));
+  }
+
+  const blob = await response.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const opened = window.open(blobUrl, "_blank", "noopener,noreferrer");
+  if (!opened) {
+    const anchor = document.createElement("a");
+    anchor.href = blobUrl;
+    anchor.target = "_blank";
+    anchor.rel = "noreferrer";
+    anchor.click();
+  }
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+}
+
+export function openWorkOrderPdf(workOrderId: number): Promise<void> {
+  return openProtectedFile(`/work-orders/${workOrderId}/pdf`);
+}
+
+export function openQuotePdf(quoteId: number): Promise<void> {
+  return openProtectedFile(`/quotes/${quoteId}/pdf`);
 }

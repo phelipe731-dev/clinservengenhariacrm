@@ -6,14 +6,16 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { CompactMetrics } from "@/components/compact-metrics";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { ProtectedPage } from "@/components/protected-page";
 import { StatusPill } from "@/components/status-pill";
-import { createWorkOrderFiscalInvoice, createWorkOrderPart, createWorkOrderReservation, fetchFiscalInvoicePreview, fetchInventoryItems, fetchWorkOrderDetail, fetchWorkOrderFiscalInvoices, fetchWorkOrderParts, fetchWorkOrderReservations, releaseWorkOrderReservation, reverseWorkOrderPart, sendFiscalInvoice, workOrderPdfUrl } from "@/lib/api";
+import { createWorkOrderFiscalInvoice, createWorkOrderPart, createWorkOrderReservation, fetchFiscalInvoicePreview, fetchInventoryItems, fetchWorkOrderDetail, fetchWorkOrderFiscalInvoices, fetchWorkOrderParts, fetchWorkOrderReservations, openWorkOrderPdf, releaseWorkOrderReservation, reverseWorkOrderPart, sendFiscalInvoice } from "@/lib/api";
+import { getErrorMessage, settleObject } from "@/lib/async";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { isLocalPreviewMode } from "@/lib/preview";
-import { toneBadgeText, workOrderPartsStatusLabel, workOrderPartsStatusTone, workOrderStatusLabel, workOrderStatusTone } from "@/lib/crm-display";
+import { workOrderPartsStatusLabel, workOrderPartsStatusTone, workOrderStatusLabel, workOrderStatusTone } from "@/lib/crm-display";
 import type { FiscalInvoice, FiscalInvoicePreview, InventoryItem, WorkOrderDetail, WorkOrderPart, WorkOrderReservation } from "@/types/crm";
 
 const previewWorkOrder: WorkOrderDetail = {
@@ -83,6 +85,8 @@ export default function WorkOrderDetailPage() {
   const [fiscalInvoices, setFiscalInvoices] = useState<FiscalInvoice[]>([]);
   const [fiscalPreviews, setFiscalPreviews] = useState<Record<number, FiscalInvoicePreview>>({});
   const [error, setError] = useState("");
+  const [fiscalError, setFiscalError] = useState("");
+  const [isCreatingFiscalInvoice, setIsCreatingFiscalInvoice] = useState(false);
   const [partForm, setPartForm] = useState({ item_id: 0, quantity: 1, unit_price_snapshot: 0, notes: "" });
   const [reservationForm, setReservationForm] = useState({ item_id: 0, quantity: 1, notes: "" });
 
@@ -103,15 +107,26 @@ export default function WorkOrderDetailPage() {
       return;
     }
 
-    Promise.all([fetchWorkOrderDetail(workOrderId), fetchWorkOrderParts(workOrderId), fetchWorkOrderReservations(workOrderId), fetchWorkOrderFiscalInvoices(workOrderId), fetchInventoryItems()])
-      .then(([workOrderData, partsData, reservationsData, fiscalInvoiceData, inventoryData]) => {
-        setWorkOrder(workOrderData);
-        setParts(partsData);
-        setReservations(reservationsData);
-        setFiscalInvoices(fiscalInvoiceData);
-        setInventoryItems(inventoryData);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : "Erro ao carregar OS"));
+    settleObject({
+      workOrder: fetchWorkOrderDetail(workOrderId),
+      parts: fetchWorkOrderParts(workOrderId),
+      reservations: fetchWorkOrderReservations(workOrderId),
+      fiscalInvoices: fetchWorkOrderFiscalInvoices(workOrderId),
+      inventoryItems: fetchInventoryItems(),
+    }).then(({ data, errors }) => {
+      if (data.workOrder) setWorkOrder(data.workOrder);
+      if (data.parts) setParts(data.parts);
+      if (data.reservations) setReservations(data.reservations);
+      if (data.fiscalInvoices) setFiscalInvoices(data.fiscalInvoices);
+      if (data.inventoryItems) setInventoryItems(data.inventoryItems);
+
+      if (errors.workOrder) {
+        setError(errors.workOrder);
+      } else {
+        const warnings = [errors.parts, errors.reservations, errors.fiscalInvoices, errors.inventoryItems].filter(Boolean);
+        setError(warnings.length ? `Carga parcial: ${warnings.join(" | ")}` : "");
+      }
+    });
   }, [workOrderId]);
 
   async function handleAddPart(event: FormEvent<HTMLFormElement>) {
@@ -125,16 +140,18 @@ export default function WorkOrderDetailPage() {
       });
       setParts((prev) => [created, ...prev]);
       setPartForm({ item_id: 0, quantity: 1, unit_price_snapshot: 0, notes: "" });
-      const [inventoryData, workOrderData, reservationData] = await Promise.all([
-        fetchInventoryItems(),
-        fetchWorkOrderDetail(workOrderId),
-        fetchWorkOrderReservations(workOrderId),
-      ]);
-      setInventoryItems(inventoryData);
-      setWorkOrder(workOrderData);
-      setReservations(reservationData);
+      const { data, errors } = await settleObject({
+        inventoryItems: fetchInventoryItems(),
+        workOrder: fetchWorkOrderDetail(workOrderId),
+        reservations: fetchWorkOrderReservations(workOrderId),
+      });
+      if (data.inventoryItems) setInventoryItems(data.inventoryItems);
+      if (data.workOrder) setWorkOrder(data.workOrder);
+      if (data.reservations) setReservations(data.reservations);
+      const warnings = [errors.inventoryItems, errors.workOrder, errors.reservations].filter(Boolean);
+      if (warnings.length) setError(`Atualizacao parcial: ${warnings.join(" | ")}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao adicionar peca");
+      setError(getErrorMessage(err, "Erro ao adicionar peca"));
     }
   }
 
@@ -148,11 +165,16 @@ export default function WorkOrderDetailPage() {
       });
       setReservations((prev) => [created, ...prev]);
       setReservationForm({ item_id: 0, quantity: 1, notes: "" });
-      const [inventoryData, workOrderData] = await Promise.all([fetchInventoryItems(), fetchWorkOrderDetail(workOrderId)]);
-      setInventoryItems(inventoryData);
-      setWorkOrder(workOrderData);
+      const { data, errors } = await settleObject({
+        inventoryItems: fetchInventoryItems(),
+        workOrder: fetchWorkOrderDetail(workOrderId),
+      });
+      if (data.inventoryItems) setInventoryItems(data.inventoryItems);
+      if (data.workOrder) setWorkOrder(data.workOrder);
+      const warnings = [errors.inventoryItems, errors.workOrder].filter(Boolean);
+      if (warnings.length) setError(`Atualizacao parcial: ${warnings.join(" | ")}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao reservar peca");
+      setError(getErrorMessage(err, "Erro ao reservar peca"));
     }
   }
 
@@ -164,16 +186,18 @@ export default function WorkOrderDetailPage() {
         reservation_id: reservation.id,
       });
       setParts((prev) => [created, ...prev]);
-      const [reservationData, inventoryData, workOrderData] = await Promise.all([
-        fetchWorkOrderReservations(workOrderId),
-        fetchInventoryItems(),
-        fetchWorkOrderDetail(workOrderId),
-      ]);
-      setReservations(reservationData);
-      setInventoryItems(inventoryData);
-      setWorkOrder(workOrderData);
+      const { data, errors } = await settleObject({
+        reservations: fetchWorkOrderReservations(workOrderId),
+        inventoryItems: fetchInventoryItems(),
+        workOrder: fetchWorkOrderDetail(workOrderId),
+      });
+      if (data.reservations) setReservations(data.reservations);
+      if (data.inventoryItems) setInventoryItems(data.inventoryItems);
+      if (data.workOrder) setWorkOrder(data.workOrder);
+      const warnings = [errors.reservations, errors.inventoryItems, errors.workOrder].filter(Boolean);
+      if (warnings.length) setError(`Atualizacao parcial: ${warnings.join(" | ")}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao consumir reserva");
+      setError(getErrorMessage(err, "Erro ao consumir reserva"));
     }
   }
 
@@ -181,45 +205,56 @@ export default function WorkOrderDetailPage() {
     try {
       const reversed = await reverseWorkOrderPart(workOrderId, partId);
       setParts((prev) => prev.map((part) => (part.id === partId ? reversed : part)));
-      const [reservationData, inventoryData, workOrderData, partsData] = await Promise.all([
-        fetchWorkOrderReservations(workOrderId),
-        fetchInventoryItems(),
-        fetchWorkOrderDetail(workOrderId),
-        fetchWorkOrderParts(workOrderId),
-      ]);
-      setReservations(reservationData);
-      setInventoryItems(inventoryData);
-      setWorkOrder(workOrderData);
-      setParts(partsData);
+      const { data, errors } = await settleObject({
+        reservations: fetchWorkOrderReservations(workOrderId),
+        inventoryItems: fetchInventoryItems(),
+        workOrder: fetchWorkOrderDetail(workOrderId),
+        parts: fetchWorkOrderParts(workOrderId),
+      });
+      if (data.reservations) setReservations(data.reservations);
+      if (data.inventoryItems) setInventoryItems(data.inventoryItems);
+      if (data.workOrder) setWorkOrder(data.workOrder);
+      if (data.parts) setParts(data.parts);
+      const warnings = [errors.reservations, errors.inventoryItems, errors.workOrder, errors.parts].filter(Boolean);
+      if (warnings.length) setError(`Atualizacao parcial: ${warnings.join(" | ")}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao reverter peca");
+      setError(getErrorMessage(err, "Erro ao reverter peca"));
     }
   }
 
   async function handleReleaseReservation(reservationId: number) {
     try {
       await releaseWorkOrderReservation(workOrderId, reservationId);
-      const [reservationData, inventoryData, workOrderData] = await Promise.all([
-        fetchWorkOrderReservations(workOrderId),
-        fetchInventoryItems(),
-        fetchWorkOrderDetail(workOrderId),
-      ]);
-      setReservations(reservationData);
-      setInventoryItems(inventoryData);
-      setWorkOrder(workOrderData);
+      const { data, errors } = await settleObject({
+        reservations: fetchWorkOrderReservations(workOrderId),
+        inventoryItems: fetchInventoryItems(),
+        workOrder: fetchWorkOrderDetail(workOrderId),
+      });
+      if (data.reservations) setReservations(data.reservations);
+      if (data.inventoryItems) setInventoryItems(data.inventoryItems);
+      if (data.workOrder) setWorkOrder(data.workOrder);
+      const warnings = [errors.reservations, errors.inventoryItems, errors.workOrder].filter(Boolean);
+      if (warnings.length) setError(`Atualizacao parcial: ${warnings.join(" | ")}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao liberar reserva");
+      setError(getErrorMessage(err, "Erro ao liberar reserva"));
     }
   }
 
   async function handleCreateFiscalInvoice() {
+    setIsCreatingFiscalInvoice(true);
+    setFiscalError("");
     try {
       const created = await createWorkOrderFiscalInvoice(workOrderId);
       setFiscalInvoices((prev) => [created, ...prev]);
       const preview = await fetchFiscalInvoicePreview(created.id);
       setFiscalPreviews((prev) => ({ ...prev, [created.id]: preview }));
+      setError("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao gerar NFS-e");
+      const message = getErrorMessage(err, "Erro ao gerar NFS-e");
+      setFiscalError(message);
+      setError(message);
+    } finally {
+      setIsCreatingFiscalInvoice(false);
     }
   }
 
@@ -228,7 +263,7 @@ export default function WorkOrderDetailPage() {
       const preview = await fetchFiscalInvoicePreview(invoiceId);
       setFiscalPreviews((prev) => ({ ...prev, [invoiceId]: preview }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao validar XML da NFS-e");
+      setError(getErrorMessage(err, "Erro ao validar XML da NFS-e"));
     }
   }
 
@@ -237,7 +272,7 @@ export default function WorkOrderDetailPage() {
       const sent = await sendFiscalInvoice(invoiceId);
       setFiscalInvoices((prev) => prev.map((invoice) => (invoice.id === invoiceId ? sent : invoice)));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao enviar NFS-e");
+      setError(getErrorMessage(err, "Erro ao enviar NFS-e"));
     }
   }
 
@@ -267,29 +302,15 @@ export default function WorkOrderDetailPage() {
 
             {workOrder ? (
               <>
-                <div className="grid gap-4 xl:grid-cols-5">
-                  {[
-                    { label: "Valor previsto", value: formatCurrency(workOrder.total_value), icon: CircleDollarSign, tone: "green" as const },
-                    { label: "Tecnico", value: workOrder.technician_name || "Nao definido", icon: UserRound, tone: "blue" as const },
-                    { label: "Equipamento", value: workOrder.equipment_name || "Nao vinculado", icon: Wrench, tone: "slate" as const },
-                    { label: "Margem real", value: `${workOrder.margin_percent_real.toFixed(2)}%`, icon: ClipboardList, tone: workOrder.margin_percent_real > 0 ? "yellow" as const : "red" as const },
-                    { label: "Peças reservadas", value: formatCurrency(workOrder.reserved_parts_total), icon: ClipboardList, tone: workOrder.reserved_parts_total > 0 ? "blue" as const : "slate" as const }
-                  ].map((card) => {
-                    const Icon = card.icon;
-                    return (
-                      <div key={card.label} className="rounded-[24px] border border-white/70 bg-white/90 p-5 shadow-soft">
-                        <div className="flex items-center justify-between">
-                          <div className="grid h-11 w-11 place-items-center rounded-2xl bg-sky-50 text-sky-700">
-                            <Icon className="h-5 w-5" />
-                          </div>
-                          <StatusPill tone={card.tone}>{toneBadgeText(card.tone)}</StatusPill>
-                        </div>
-                        <div className="mt-5 text-2xl font-semibold text-slate-950">{card.value}</div>
-                        <div className="mt-2 text-sm text-slate-500">{card.label}</div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <CompactMetrics
+                  items={[
+                    { label: "valor previsto", value: formatCurrency(workOrder.total_value), icon: CircleDollarSign, tone: "green" },
+                    { label: "tecnico", value: workOrder.technician_name || "Nao definido", icon: UserRound, tone: "blue" },
+                    { label: "equipamento", value: workOrder.equipment_name || "Nao vinculado", icon: Wrench, tone: "default" },
+                    { label: "margem real", value: `${workOrder.margin_percent_real.toFixed(2)}%`, icon: ClipboardList, tone: workOrder.margin_percent_real > 0 ? "yellow" : "red" },
+                    { label: "pecas reservadas", value: formatCurrency(workOrder.reserved_parts_total), icon: ClipboardList, tone: workOrder.reserved_parts_total > 0 ? "blue" : "default" },
+                  ]}
+                />
 
                 <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
                   <Panel title="Ficha da OS" description="Contexto principal do atendimento tecnico.">
@@ -319,7 +340,7 @@ export default function WorkOrderDetailPage() {
                         { label: "Diagnostico", value: workOrder.diagnosis },
                         { label: "Causa provavel", value: workOrder.probable_cause }
                       ].map((item) => (
-                        <div key={item.label} className="rounded-[20px] border border-slate-200 bg-slate-50 p-4">
+                        <div key={item.label} className="surface-muted p-4">
                           <div className="text-xs uppercase text-slate-400">{item.label}</div>
                           <div className="mt-2 text-sm text-slate-700">{item.value || "Nao informado"}</div>
                         </div>
@@ -337,7 +358,7 @@ export default function WorkOrderDetailPage() {
                       ].map((item) => {
                         const Icon = item.icon;
                         return (
-                          <div key={item.title} className="rounded-[22px] border border-slate-200 bg-white p-4">
+                          <div key={item.title} className="surface p-4">
                             <div className="flex items-center gap-3">
                               <div className="grid h-10 w-10 place-items-center rounded-2xl bg-sky-50 text-sky-700">
                                 <Icon className="h-4 w-4" />
@@ -356,7 +377,7 @@ export default function WorkOrderDetailPage() {
                   <Panel title="Reservas de pecas" description="Separacao por OS antes do consumo tecnico definitivo.">
                     <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
                       <form className="grid gap-3" onSubmit={handleReservePart}>
-                        <select className="h-12 rounded-2xl border border-slate-300 px-4" value={reservationForm.item_id || ""} onChange={(e) => setReservationForm({ ...reservationForm, item_id: Number(e.target.value) })} required>
+                        <select className="field-base" value={reservationForm.item_id || ""} onChange={(e) => setReservationForm({ ...reservationForm, item_id: Number(e.target.value) })} required>
                           <option value="">Selecionar item</option>
                           {inventoryItems.map((item) => (
                             <option key={item.id} value={item.id}>
@@ -364,20 +385,20 @@ export default function WorkOrderDetailPage() {
                             </option>
                           ))}
                         </select>
-                        <input className="h-12 rounded-2xl border border-slate-300 px-4" type="number" min="0.01" step="0.01" placeholder="Quantidade" value={reservationForm.quantity} onChange={(e) => setReservationForm({ ...reservationForm, quantity: Number(e.target.value) })} required />
-                        <textarea className="min-h-24 rounded-2xl border border-slate-300 px-4 py-3" placeholder="Observacoes da reserva" value={reservationForm.notes} onChange={(e) => setReservationForm({ ...reservationForm, notes: e.target.value })} />
-                        <button className="h-12 rounded-2xl bg-brand-600 px-4 text-sm font-semibold text-white" type="submit">Reservar peca</button>
+                        <input className="field-base" type="number" min="0.01" step="0.01" placeholder="Quantidade" value={reservationForm.quantity} onChange={(e) => setReservationForm({ ...reservationForm, quantity: Number(e.target.value) })} required />
+                        <textarea className="textarea-base min-h-24" placeholder="Observacoes da reserva" value={reservationForm.notes} onChange={(e) => setReservationForm({ ...reservationForm, notes: e.target.value })} />
+                        <button className="button-primary h-12" type="submit">Reservar peca</button>
                       </form>
 
                       <div className="space-y-3">
                         <div className="grid gap-3 sm:grid-cols-2">
-                          <div className="rounded-[20px] border border-slate-200 bg-slate-50 p-4"><div className="text-xs uppercase text-slate-400">Reservado em custo</div><div className="mt-2 text-sm font-semibold text-slate-900">{formatCurrency(workOrder.reserved_parts_total)}</div></div>
-                          <div className="rounded-[20px] border border-slate-200 bg-slate-50 p-4"><div className="text-xs uppercase text-slate-400">Reservas ativas</div><div className="mt-2 text-sm font-semibold text-slate-900">{reservations.filter((reservation) => !reservation.consumed_at && !reservation.released_at).length}</div></div>
+                          <div className="surface-muted p-4"><div className="text-xs uppercase text-slate-400">Reservado em custo</div><div className="mt-2 text-sm font-semibold text-slate-900">{formatCurrency(workOrder.reserved_parts_total)}</div></div>
+                          <div className="surface-muted p-4"><div className="text-xs uppercase text-slate-400">Reservas ativas</div><div className="mt-2 text-sm font-semibold text-slate-900">{reservations.filter((reservation) => !reservation.consumed_at && !reservation.released_at).length}</div></div>
                         </div>
                         {reservations.map((reservation) => {
                           const isActive = !reservation.consumed_at && !reservation.released_at;
                           return (
-                            <div key={reservation.id} className="rounded-[22px] border border-slate-200 bg-white p-4">
+                            <div key={reservation.id} className="surface p-4">
                               <div className="flex items-start justify-between gap-3">
                                 <div>
                                   <div className="font-medium text-slate-900">{reservation.item_name}</div>
@@ -391,8 +412,8 @@ export default function WorkOrderDetailPage() {
                               <div className="mt-3 text-xs text-slate-400">{formatDateTime(reservation.created_at)}</div>
                               {isActive ? (
                                 <div className="mt-3 flex gap-2">
-                                  <button className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700" type="button" onClick={() => handleConsumeReservation(reservation)}>Aplicar na OS</button>
-                                  <button className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700" type="button" onClick={() => handleReleaseReservation(reservation.id)}>Liberar</button>
+                                  <button className="button-secondary h-9 px-3 text-xs" type="button" onClick={() => handleConsumeReservation(reservation)}>Aplicar na OS</button>
+                                  <button className="button-secondary h-9 px-3 text-xs" type="button" onClick={() => handleReleaseReservation(reservation.id)}>Liberar</button>
                                 </div>
                               ) : null}
                             </div>
@@ -406,7 +427,7 @@ export default function WorkOrderDetailPage() {
                   <Panel title="Pecas aplicadas" description="Consumo tecnico com custo historico preservado na OS.">
                     <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
                       <form className="grid gap-3" onSubmit={handleAddPart}>
-                        <select className="h-12 rounded-2xl border border-slate-300 px-4" value={partForm.item_id || ""} onChange={(e) => setPartForm({ ...partForm, item_id: Number(e.target.value) })} required>
+                        <select className="field-base" value={partForm.item_id || ""} onChange={(e) => setPartForm({ ...partForm, item_id: Number(e.target.value) })} required>
                           <option value="">Selecionar item</option>
                           {inventoryItems.map((item) => (
                             <option key={item.id} value={item.id}>
@@ -414,20 +435,20 @@ export default function WorkOrderDetailPage() {
                             </option>
                           ))}
                         </select>
-                        <input className="h-12 rounded-2xl border border-slate-300 px-4" type="number" min="0.01" step="0.01" placeholder="Quantidade" value={partForm.quantity} onChange={(e) => setPartForm({ ...partForm, quantity: Number(e.target.value) })} required />
-                        <input className="h-12 rounded-2xl border border-slate-300 px-4" type="number" min="0" step="0.01" placeholder="Preco de venda na OS" value={partForm.unit_price_snapshot} onChange={(e) => setPartForm({ ...partForm, unit_price_snapshot: Number(e.target.value) })} />
-                        <textarea className="min-h-24 rounded-2xl border border-slate-300 px-4 py-3" placeholder="Observacoes da aplicacao" value={partForm.notes} onChange={(e) => setPartForm({ ...partForm, notes: e.target.value })} />
-                        <button className="h-12 rounded-2xl bg-brand-600 px-4 text-sm font-semibold text-white" type="submit">Adicionar peca</button>
+                        <input className="field-base" type="number" min="0.01" step="0.01" placeholder="Quantidade" value={partForm.quantity} onChange={(e) => setPartForm({ ...partForm, quantity: Number(e.target.value) })} required />
+                        <input className="field-base" type="number" min="0" step="0.01" placeholder="Preco de venda na OS" value={partForm.unit_price_snapshot} onChange={(e) => setPartForm({ ...partForm, unit_price_snapshot: Number(e.target.value) })} />
+                        <textarea className="textarea-base min-h-24" placeholder="Observacoes da aplicacao" value={partForm.notes} onChange={(e) => setPartForm({ ...partForm, notes: e.target.value })} />
+                        <button className="button-primary h-12" type="submit">Adicionar peca</button>
                       </form>
 
                       <div className="space-y-3">
                         <div className="grid gap-3 sm:grid-cols-3">
-                          <div className="rounded-[20px] border border-slate-200 bg-slate-50 p-4"><div className="text-xs uppercase text-slate-400">Custo pecas</div><div className="mt-2 text-sm font-semibold text-slate-900">{formatCurrency(workOrder.parts_cost_total)}</div></div>
-                          <div className="rounded-[20px] border border-slate-200 bg-slate-50 p-4"><div className="text-xs uppercase text-slate-400">Receita pecas</div><div className="mt-2 text-sm font-semibold text-slate-900">{formatCurrency(workOrder.parts_revenue_total)}</div></div>
-                          <div className="rounded-[20px] border border-slate-200 bg-slate-50 p-4"><div className="text-xs uppercase text-slate-400">Lucro bruto</div><div className="mt-2 text-sm font-semibold text-slate-900">{formatCurrency(workOrder.gross_profit)}</div></div>
+                          <div className="surface-muted p-4"><div className="text-xs uppercase text-slate-400">Custo pecas</div><div className="mt-2 text-sm font-semibold text-slate-900">{formatCurrency(workOrder.parts_cost_total)}</div></div>
+                          <div className="surface-muted p-4"><div className="text-xs uppercase text-slate-400">Receita pecas</div><div className="mt-2 text-sm font-semibold text-slate-900">{formatCurrency(workOrder.parts_revenue_total)}</div></div>
+                          <div className="surface-muted p-4"><div className="text-xs uppercase text-slate-400">Lucro bruto</div><div className="mt-2 text-sm font-semibold text-slate-900">{formatCurrency(workOrder.gross_profit)}</div></div>
                         </div>
                         {parts.map((part) => (
-                          <div key={part.id} className="rounded-[22px] border border-slate-200 bg-white p-4">
+                          <div key={part.id} className="surface p-4">
                             <div className="flex items-start justify-between gap-3">
                               <div>
                                 <div className="font-medium text-slate-900">{part.item_name}</div>
@@ -447,7 +468,7 @@ export default function WorkOrderDetailPage() {
                               {part.reversed_at ? (
                                 <div className="text-xs text-slate-400">Revertida em {formatDateTime(part.reversed_at)}</div>
                               ) : (
-                                <button className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700" type="button" onClick={() => handleReversePart(part.id)}>
+                                <button className="button-secondary h-9 px-3 text-xs" type="button" onClick={() => handleReversePart(part.id)}>
                                   Reverter peca
                                 </button>
                               )}
@@ -461,15 +482,16 @@ export default function WorkOrderDetailPage() {
 
                 <Panel title="NFS-e da OS" description="Rascunho fiscal vinculado ao atendimento e pronto para envio ao sistema tributario.">
                   <div className="space-y-3">
-                    <button className="h-12 rounded-2xl bg-brand-600 px-4 text-sm font-semibold text-white" type="button" onClick={handleCreateFiscalInvoice}>
-                      Gerar NFS-e
+                    <button className="button-primary h-12" type="button" onClick={handleCreateFiscalInvoice} disabled={isCreatingFiscalInvoice}>
+                      {isCreatingFiscalInvoice ? "Gerando NFS-e..." : "Gerar NFS-e"}
                     </button>
-                    <div className="rounded-[20px] border border-slate-200 bg-slate-50 p-4">
+                    {fiscalError ? <div className="rounded-[16px] bg-rose-50 px-4 py-3 text-sm text-rose-700">{fiscalError}</div> : null}
+                    <div className="surface-muted p-4">
                       <div className="text-xs uppercase text-slate-400">Quantidade</div>
                       <div className="mt-2 text-lg font-semibold text-slate-900">{fiscalInvoices.length}</div>
                     </div>
                     {fiscalInvoices.map((invoice) => (
-                      <div key={invoice.id} className="rounded-[22px] border border-slate-200 bg-white p-4">
+                      <div key={invoice.id} className="surface p-4">
                         {(() => {
                           const preview = fiscalPreviews[invoice.id];
                           return (
@@ -507,10 +529,10 @@ export default function WorkOrderDetailPage() {
                         ) : null}
                         {invoice.status === "RASCUNHO" || invoice.status === "PENDENTE_ENVIO" ? (
                           <div className="mt-3 flex flex-wrap gap-2">
-                            <button className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700" type="button" onClick={() => handlePreviewFiscalInvoice(invoice.id)}>
+                            <button className="button-secondary h-9 px-3 text-xs" type="button" onClick={() => handlePreviewFiscalInvoice(invoice.id)}>
                               Validar XML
                             </button>
-                            <button className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 disabled:cursor-not-allowed disabled:opacity-50" type="button" disabled={preview ? !preview.is_valid : true} onClick={() => handleSendFiscalInvoice(invoice.id)}>
+                            <button className="button-secondary h-9 px-3 text-xs disabled:cursor-not-allowed disabled:opacity-50" type="button" disabled={preview ? !preview.is_valid : true} onClick={() => handleSendFiscalInvoice(invoice.id)}>
                               Enviar para Cubatao
                             </button>
                           </div>
@@ -526,31 +548,31 @@ export default function WorkOrderDetailPage() {
 
                 <Panel title="Acoes rapidas">
                     <div className="grid gap-3">
-                      <Link className="flex items-center justify-between rounded-[20px] border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 hover:text-brand-600" href={`/customers/${workOrder.customer_id}${isLocalPreviewMode() ? "?preview=1" : ""}`}>
+                      <Link className="surface flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:text-brand-700" href={`/customers/${workOrder.customer_id}${isLocalPreviewMode() ? "?preview=1" : ""}`}>
                         Abrir cliente
                         <UserRound className="h-4 w-4" />
                       </Link>
                       {workOrder.equipment_id ? (
-                        <Link className="flex items-center justify-between rounded-[20px] border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 hover:text-brand-600" href={`/equipments/${workOrder.equipment_id}${isLocalPreviewMode() ? "?preview=1" : ""}`}>
+                        <Link className="surface flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:text-brand-700" href={`/equipments/${workOrder.equipment_id}${isLocalPreviewMode() ? "?preview=1" : ""}`}>
                           Abrir equipamento
                           <Wrench className="h-4 w-4" />
                         </Link>
                       ) : null}
                       {workOrder.demand_id ? (
-                        <Link className="flex items-center justify-between rounded-[20px] border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 hover:text-brand-600" href={`/demands/${workOrder.demand_id}${isLocalPreviewMode() ? "?preview=1" : ""}`}>
+                        <Link className="surface flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:text-brand-700" href={`/demands/${workOrder.demand_id}${isLocalPreviewMode() ? "?preview=1" : ""}`}>
                           Abrir demanda origem
                           <ClipboardList className="h-4 w-4" />
                         </Link>
                       ) : (
-                        <Link className="flex items-center justify-between rounded-[20px] border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 hover:text-brand-600" href={`/quotes${isLocalPreviewMode() ? "?preview=1" : ""}`}>
+                        <Link className="surface flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:text-brand-700" href={`/quotes${isLocalPreviewMode() ? "?preview=1" : ""}`}>
                           Ver orcamentos
                           <FileSpreadsheet className="h-4 w-4" />
                         </Link>
                       )}
-                      <a className="flex items-center justify-between rounded-[20px] border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 hover:text-brand-600" href={workOrderPdfUrl(workOrder.id)} target="_blank" rel="noreferrer">
+                      <button className="surface flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:text-brand-700" type="button" onClick={() => openWorkOrderPdf(workOrder.id).catch((err) => setError(getErrorMessage(err, "Erro ao abrir PDF")))}>
                         Abrir PDF
                         <ClipboardList className="h-4 w-4" />
-                      </a>
+                      </button>
                     </div>
                   </Panel>
                 </div>

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 
 import { login } from "@/lib/api";
+import { getErrorMessage } from "@/lib/async";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -21,7 +22,7 @@ export default function LoginPage() {
       await login(email, password);
       router.replace("/dashboard");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Falha ao entrar");
+      setError(getErrorMessage(err, "Falha ao entrar"));
     } finally {
       setLoading(false);
     }

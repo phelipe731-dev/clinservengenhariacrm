@@ -663,3 +663,94 @@ def test_nfse_wsinterface_send_requires_credentials(client, monkeypatch):
     send_attempt = client.post(f"/api/fiscal-invoices/{invoice['id']}/send", json={}, headers=admin_headers)
     assert send_attempt.status_code == 400
     assert "Credenciais" in send_attempt.json()["detail"]
+
+
+def test_work_order_nfse_requires_concluded_status_and_customer_fiscal_data(client):
+    admin_headers = auth_header(client, "admin@clinserv.com.br")
+    tech_headers = auth_header(client, "tecnico@clinserv.com.br")
+    customer = client.post(
+        "/api/customers",
+        json={"legal_name": "Cliente Incompleto", "document": "12.888.000/0001-11", "customer_type": "CLINICA"},
+        headers=admin_headers,
+    ).json()
+    work_order = client.post(
+        "/api/work-orders",
+        json={
+            "customer_id": customer["id"],
+            "reported_issue": "OS sem conclusao",
+            "executed_service": "Servico ainda sem fechamento",
+            "total_value": 150,
+            "status": "ABERTA",
+        },
+        headers=tech_headers,
+    ).json()
+
+    invoice = client.post(f"/api/work-orders/{work_order['id']}/nfse", json={}, headers=admin_headers)
+    assert invoice.status_code == 400
+    assert "CONCLUIDA" in invoice.json()["detail"]
+
+
+def test_nfse_send_marks_invoice_rejected_when_provider_returns_error_message(client, monkeypatch):
+    admin_headers = auth_header(client, "admin@clinserv.com.br")
+    tech_headers = auth_header(client, "tecnico@clinserv.com.br")
+    customer = client.post(
+        "/api/customers",
+        json={
+            "legal_name": "Clinica Rejeicao",
+            "document": "12.999.000/0001-11",
+            "customer_type": "CLINICA",
+            "address": "Rua A, 10",
+            "city": "Santos",
+            "state": "SP",
+            "zip_code": "11000-000",
+        },
+        headers=admin_headers,
+    ).json()
+    work_order = client.post(
+        "/api/work-orders",
+        json={
+            "customer_id": customer["id"],
+            "reported_issue": "Emissao fiscal",
+            "executed_service": "Servico concluido",
+            "total_value": 200,
+            "status": "CONCLUIDA",
+            "concluded_at": "2026-08-18T10:00:00Z",
+        },
+        headers=tech_headers,
+    ).json()
+    invoice = client.post(f"/api/work-orders/{work_order['id']}/nfse", json={}, headers=admin_headers).json()
+
+    class DummyResponse:
+        status_code = 200
+        text = """
+        <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
+          <soapenv:Body>
+            <return><![CDATA[
+              <Retorno>
+                <ListaMensagemRetorno>
+                  <MensagemRetorno>
+                    <Codigo>E123</Codigo>
+                    <Mensagem>RPS rejeitado</Mensagem>
+                  </MensagemRetorno>
+                </ListaMensagemRetorno>
+              </Retorno>
+            ]]></return>
+          </soapenv:Body>
+        </soapenv:Envelope>
+        """
+
+        @property
+        def is_success(self):
+            return True
+
+    monkeypatch.setattr("app.services.fiscal.settings.NFSE_SEND_ENABLED", True)
+    monkeypatch.setattr("app.services.fiscal.settings.NFSE_AUTH_MODE", "WSINTERFACE")
+    monkeypatch.setattr("app.services.fiscal.settings.NFSE_WS_USER", "usuario")
+    monkeypatch.setattr("app.services.fiscal.settings.NFSE_WS_PASSWORD_HASH", "hash")
+    monkeypatch.setattr("app.services.fiscal.httpx.post", lambda *args, **kwargs: DummyResponse())
+
+    send_attempt = client.post(f"/api/fiscal-invoices/{invoice['id']}/send", json={}, headers=admin_headers)
+    assert send_attempt.status_code == 200
+    body = send_attempt.json()
+    assert body["status"] == "REJEITADA"
+    assert "RPS rejeitado" in body["error_message"]

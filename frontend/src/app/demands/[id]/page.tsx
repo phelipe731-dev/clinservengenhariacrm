@@ -5,12 +5,14 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { CompactMetrics } from "@/components/compact-metrics";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { ProtectedPage } from "@/components/protected-page";
 import { StatusPill } from "@/components/status-pill";
 import { fetchDemandDetail } from "@/lib/api";
-import { demandPriorityLabel, demandPriorityTone, demandStatusLabel, demandStatusTone, toneBadgeText } from "@/lib/crm-display";
+import { getErrorMessage } from "@/lib/async";
+import { demandPriorityLabel, demandPriorityTone, demandStatusLabel, demandStatusTone } from "@/lib/crm-display";
 import { formatDateTime } from "@/lib/format";
 import { isLocalPreviewMode } from "@/lib/preview";
 import type { DemandDetail } from "@/types/crm";
@@ -51,7 +53,7 @@ export default function DemandDetailPage() {
       setError("");
       return;
     }
-    fetchDemandDetail(demandId).then(setDemand).catch((err) => setError(err instanceof Error ? err.message : "Erro ao carregar demanda"));
+    fetchDemandDetail(demandId).then(setDemand).catch((err) => setError(getErrorMessage(err, "Erro ao carregar demanda")));
   }, [demandId]);
 
   return (
@@ -68,26 +70,14 @@ export default function DemandDetailPage() {
             {error ? <div className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</div> : null}
             {demand ? (
               <>
-                <div className="grid gap-4 xl:grid-cols-4">
-                  {[
-                    { label: "Prioridade", value: demandPriorityLabel(demand.priority), icon: AlertTriangle, tone: demandPriorityTone(demand.priority) },
-                    { label: "Responsavel", value: demand.assigned_user_name || "Nao definido", icon: UserRound, tone: "blue" as const },
-                    { label: "Origem", value: demand.origin, icon: LifeBuoy, tone: "slate" as const },
-                    { label: "Atualizada", value: formatDateTime(demand.updated_at), icon: ClipboardList, tone: "green" as const }
-                  ].map((card) => {
-                    const Icon = card.icon;
-                    return (
-                      <div key={card.label} className="rounded-[24px] border border-white/70 bg-white/90 p-5 shadow-soft">
-                        <div className="flex items-center justify-between">
-                          <div className="grid h-11 w-11 place-items-center rounded-2xl bg-sky-50 text-sky-700"><Icon className="h-5 w-5" /></div>
-                          <StatusPill tone={card.tone}>{toneBadgeText(card.tone)}</StatusPill>
-                        </div>
-                        <div className="mt-5 text-2xl font-semibold text-slate-950">{card.value}</div>
-                        <div className="mt-2 text-sm text-slate-500">{card.label}</div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <CompactMetrics
+                  items={[
+                    { label: "prioridade", value: demandPriorityLabel(demand.priority), icon: AlertTriangle, tone: demandPriorityTone(demand.priority) === "slate" ? "default" : demandPriorityTone(demand.priority) },
+                    { label: "responsavel", value: demand.assigned_user_name || "Nao definido", icon: UserRound, tone: "blue" },
+                    { label: "origem", value: demand.origin, icon: LifeBuoy, tone: "default" },
+                    { label: "atualizada", value: formatDateTime(demand.updated_at), icon: ClipboardList, tone: "green" },
+                  ]}
+                />
 
                 <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
                   <Panel title="Contexto do chamado" description="Quem pediu, onde ocorreu e qual ativo foi citado.">
@@ -97,7 +87,7 @@ export default function DemandDetailPage() {
                       <div><div className="text-xs uppercase text-slate-400">Equipamento</div><div className="mt-1 text-sm text-slate-900">{demand.equipment_name || "Nao informado"}</div></div>
                       <div><div className="text-xs uppercase text-slate-400">Criada em</div><div className="mt-1 text-sm text-slate-900">{formatDateTime(demand.created_at)}</div></div>
                     </div>
-                    <div className="mt-5 rounded-[22px] border border-slate-200 bg-slate-50 p-4">
+                    <div className="surface-muted mt-5 p-4">
                       <div className="text-xs uppercase text-slate-400">Descricao</div>
                       <div className="mt-2 text-sm text-slate-700">{demand.description || "Sem descricao detalhada."}</div>
                     </div>
@@ -105,15 +95,15 @@ export default function DemandDetailPage() {
 
                   <Panel title="Contato e fluxo" description="Dados de origem e encaminhamento da demanda.">
                     <div className="space-y-4">
-                      <div className="rounded-[22px] border border-slate-200 bg-white p-4">
+                      <div className="surface p-4">
                         <div className="flex items-center gap-3 text-sm font-medium text-slate-900"><Phone className="h-4 w-4 text-sky-700" /> Solicitante</div>
                         <div className="mt-2 text-sm text-slate-600">{demand.requester_name || "Nao informado"} · {demand.requester_phone || "Sem telefone"}</div>
                       </div>
-                      <div className="rounded-[22px] border border-slate-200 bg-white p-4">
+                      <div className="surface p-4">
                         <div className="flex items-center gap-3 text-sm font-medium text-slate-900"><UserRound className="h-4 w-4 text-sky-700" /> Encaminhamento</div>
                         <div className="mt-2 text-sm text-slate-600">Criado por {demand.created_by_user_name || "usuario interno"} e em acompanhamento por {demand.assigned_user_name || "fila geral"}.</div>
                       </div>
-                      <div className="rounded-[22px] border border-slate-200 bg-white p-4">
+                      <div className="surface p-4">
                         <div className="text-xs uppercase text-slate-400">Status atual</div>
                         <div className="mt-2"><StatusPill tone={demandStatusTone(demand.status)}>{demandStatusLabel(demand.status)}</StatusPill></div>
                       </div>
@@ -124,10 +114,10 @@ export default function DemandDetailPage() {
                 <div className="grid gap-6 xl:grid-cols-3">
                   <Panel title="Acoes rapidas">
                     <div className="grid gap-3">
-                      <Link className="flex items-center justify-between rounded-[20px] border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 hover:text-brand-600" href={`/customers/${demand.customer_id}${isLocalPreviewMode() ? "?preview=1" : ""}`}>Abrir cliente<Building2 className="h-4 w-4" /></Link>
-                      {demand.equipment_id ? <Link className="flex items-center justify-between rounded-[20px] border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 hover:text-brand-600" href={`/equipments/${demand.equipment_id}${isLocalPreviewMode() ? "?preview=1" : ""}`}>Abrir equipamento<ClipboardList className="h-4 w-4" /></Link> : null}
-                      <Link className="flex items-center justify-between rounded-[20px] border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 hover:text-brand-600" href={`/agenda${isLocalPreviewMode() ? "?preview=1" : ""}`}>Ir para agenda<ClipboardList className="h-4 w-4" /></Link>
-                      <Link className="flex items-center justify-between rounded-[20px] border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 hover:text-brand-600" href={`/work-orders${isLocalPreviewMode() ? "?preview=1" : ""}`}>Ver OS relacionadas<ClipboardList className="h-4 w-4" /></Link>
+                      <Link className="surface flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:text-brand-700" href={`/customers/${demand.customer_id}${isLocalPreviewMode() ? "?preview=1" : ""}`}>Abrir cliente<Building2 className="h-4 w-4" /></Link>
+                      {demand.equipment_id ? <Link className="surface flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:text-brand-700" href={`/equipments/${demand.equipment_id}${isLocalPreviewMode() ? "?preview=1" : ""}`}>Abrir equipamento<ClipboardList className="h-4 w-4" /></Link> : null}
+                      <Link className="surface flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:text-brand-700" href={`/agenda${isLocalPreviewMode() ? "?preview=1" : ""}`}>Ir para agenda<ClipboardList className="h-4 w-4" /></Link>
+                      <Link className="surface flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 hover:border-brand-300 hover:text-brand-700" href={`/work-orders${isLocalPreviewMode() ? "?preview=1" : ""}`}>Ver OS relacionadas<ClipboardList className="h-4 w-4" /></Link>
                     </div>
                   </Panel>
                 </div>

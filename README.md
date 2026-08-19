@@ -1,6 +1,6 @@
 # Clinserv Gestao
 
-Sistema web para gestao operacional da Clinserv Engenharia. A base atual cobre a **Fase 0 - Fundacao** e a **Fase 1 - Operacao**.
+Sistema web para gestao operacional da Clinserv Engenharia. O estado atual do repositorio cobre a **Fase 1 - Operacao**, a **Fase 2 - Estoque e Compras** e o fluxo inicial de **documentos fiscais/NFS-e**.
 
 ## Arquitetura
 
@@ -15,7 +15,7 @@ Sistema web para gestao operacional da Clinserv Engenharia. A base atual cobre a
 3. Suba os containers:
 
 ```bash
-docker compose up --build
+./publish.sh all
 ```
 
 O backend executa migrations, cria o usuario inicial e inicia a API.
@@ -45,6 +45,12 @@ Para rebuildar tudo:
 
 ```bash
 ./publish.sh all
+```
+
+Se a VPS reiniciar e o CRM nao voltar sozinho, execute:
+
+```bash
+./scripts/recover.sh
 ```
 
 Instrucoes operacionais curtas estao em `DEPLOY.md`.
@@ -85,13 +91,22 @@ Veja `.env.example`.
 - `SECRET_KEY`: chave usada para assinar JWT.
 - `BACKEND_CORS_ORIGINS`: origens autorizadas para o frontend.
 - `NEXT_PUBLIC_API_URL`: URL publica da API para o frontend.
+- `BACKEND_SERVER_URL`: URL interna usada pelo proxy `/api` do Next no Docker.
+- `NFSE_*`: configuracoes de preview e envio da NFS-e via provedor Smarapd/Cubatao.
 
 ## Banco
 
 Migrations atuais:
 
-- `202608120001_create_users`: cria `users` e enum `user_role`.
-- `202608120002_phase1_operations`: cria `customers`, `customer_units`, `equipments`, `demands`, `schedule_entries`, `work_orders`, `quotes` e `quote_items`.
+- `202608120001_create_users`
+- `202608120002_phase1_operations`
+- `202608120003_phase2_inventory`
+- `202608120004_phase2_purchases`
+- `202608120005_purchase_payables`
+- `202608120006_work_order_reservations`
+- `202608140001_purchase_installments`
+- `202608170001_add_fiscal_invoices`
+- `202608180001_work_order_part_and_stock_reversals`
 
 Tabelas atuais:
 
@@ -104,6 +119,12 @@ Tabelas atuais:
 - `work_orders`: ordem de servico como nucleo do atendimento.
 - `quotes`: orcamentos vinculados a clientes e OS.
 - `quote_items`: itens do orcamento com custo, preco e desconto.
+- `suppliers`: fornecedores homologados e prazo medio.
+- `inventory_items`: pecas e materiais com estoque, custo e preco padrao.
+- `stock_movements`: entradas, saidas, ajustes e reversoes de estoque.
+- `purchases`: compras e recebimentos.
+- `purchase_installments` e `purchase_payments`: parcelas, baixas e reversoes.
+- `fiscal_invoices`: rascunho, preview e envio de NFS-e por OS.
 
 ## Rotas
 
@@ -132,11 +153,38 @@ Tabelas atuais:
 - `GET /api/work-orders`
 - `POST /api/work-orders`
 - `PATCH /api/work-orders/{work_order_id}`
+- `GET /api/work-orders/{work_order_id}/parts`
+- `POST /api/work-orders/{work_order_id}/parts`
+- `POST /api/work-orders/{work_order_id}/parts/{part_id}/reverse`
+- `GET /api/work-orders/{work_order_id}/reservations`
+- `POST /api/work-orders/{work_order_id}/reservations`
+- `POST /api/work-orders/{work_order_id}/reservations/{reservation_id}/release`
 - `GET /api/work-orders/{work_order_id}/pdf`
+- `GET /api/work-orders/{work_order_id}/docx`
 - `GET /api/quotes`
 - `POST /api/quotes`
 - `PATCH /api/quotes/{quote_id}`
 - `GET /api/quotes/{quote_id}/pdf`
+- `GET /api/suppliers`
+- `POST /api/suppliers`
+- `GET /api/inventory`
+- `POST /api/inventory`
+- `GET /api/inventory/{item_id}`
+- `GET /api/inventory/{item_id}/movements`
+- `POST /api/inventory/{item_id}/movements`
+- `POST /api/inventory/{item_id}/movements/{movement_id}/reverse`
+- `GET /api/purchases`
+- `GET /api/purchases/{purchase_id}`
+- `POST /api/purchases`
+- `POST /api/purchases/{purchase_id}/receive`
+- `POST /api/purchases/{purchase_id}/pay`
+- `POST /api/purchases/{purchase_id}/installments/{installment_id}/payments`
+- `POST /api/purchases/{purchase_id}/payments/{payment_id}/reverse`
+- `GET /api/work-orders/{work_order_id}/nfse`
+- `POST /api/work-orders/{work_order_id}/nfse`
+- `GET /api/fiscal-invoices/{invoice_id}`
+- `GET /api/fiscal-invoices/{invoice_id}/preview`
+- `POST /api/fiscal-invoices/{invoice_id}/send`
 - `GET /api/dashboard`
 
 Permissoes sao validadas no backend. `ADMIN` gerencia usuarios; `GESTOR` pode listar usuarios; todos os perfis autenticados acessam o dashboard inicial.
@@ -149,10 +197,13 @@ Permissoes sao validadas no backend. `ADMIN` gerencia usuarios; `GESTOR` pode li
 - `/equipments`: cadastro do parque tecnico.
 - `/demands`: fila de chamados e demandas.
 - `/agenda`: compromissos e visitas tecnicas.
-- `/work-orders`: abertura e acompanhamento de OS com PDF.
+- `/work-orders`: abertura e acompanhamento de OS com PDF, DOCX, pecas e reservas.
 - `/quotes`: orcamentos com itens, total, custo, margem e PDF.
+- `/inventory`: estoque, disponibilidade, movimentos e historico.
+- `/purchases`: compras, recebimentos, parcelas e pagamentos.
+- `/suppliers`: fornecedores e lead time.
 - `/users`: consulta rapida dos usuarios e perfis.
 
 ## Fases
 
-Proxima etapa planejada: **Refinamento visual alinhado ao Figma e, depois, Fase 2 - Estoque e Compras.**
+Proxima etapa planejada: consolidar o fluxo fiscal em producao, ampliar conciliacao financeira e seguir no refinamento visual.

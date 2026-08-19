@@ -17,6 +17,7 @@ from app.schemas.customers import (
     CustomerRead,
     CustomerUnitCreate,
     CustomerUnitRead,
+    CustomerUnitUpdate,
     CustomerUpdate,
 )
 from app.services.operations import normalize_document
@@ -121,6 +122,23 @@ def create_customer_unit(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cliente nao encontrado")
     unit = CustomerUnit(**payload.model_dump())
     db.add(unit)
+    db.commit()
+    db.refresh(unit)
+    return unit
+
+
+@router.patch("/units/{unit_id}", response_model=CustomerUnitRead)
+def update_customer_unit(
+    unit_id: int,
+    payload: CustomerUnitUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(UserRole.ADMIN, UserRole.GESTOR)),
+) -> CustomerUnit:
+    unit = db.get(CustomerUnit, unit_id)
+    if not unit:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unidade nao encontrada")
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(unit, key, value)
     db.commit()
     db.refresh(unit)
     return unit

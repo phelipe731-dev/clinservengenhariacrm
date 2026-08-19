@@ -4,11 +4,13 @@ import { FormEvent, useEffect, useState } from "react";
 import { ArrowDownUp, Boxes, ClipboardList, TriangleAlert } from "lucide-react";
 import { useParams } from "next/navigation";
 
+import { CompactMetrics } from "@/components/compact-metrics";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
 import { ProtectedPage } from "@/components/protected-page";
 import { StatusPill } from "@/components/status-pill";
 import { createStockMovement, fetchInventoryItemDetail, fetchItemMovements, reverseStockMovement } from "@/lib/api";
+import { getErrorMessage, settleObject } from "@/lib/async";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { isLocalPreviewMode } from "@/lib/preview";
 import type { InventoryItemDetail, StockMovement } from "@/types/crm";
@@ -53,12 +55,20 @@ export default function InventoryItemDetailPage() {
       setMovements(previewItem.recent_movements);
       return;
     }
-    Promise.all([fetchInventoryItemDetail(itemId), fetchItemMovements(itemId)])
-      .then(([itemData, movementData]) => {
-        setItem(itemData);
-        setMovements(movementData);
-      })
-      .catch((err) => setError(err.message));
+    settleObject({
+      item: fetchInventoryItemDetail(itemId),
+      movements: fetchItemMovements(itemId),
+    }).then(({ data, errors }) => {
+      if (data.item) setItem(data.item);
+      if (data.movements) setMovements(data.movements);
+
+      if (errors.item) {
+        setError(errors.item);
+      } else {
+        const warnings = [errors.movements].filter(Boolean);
+        setError(warnings.length ? `Carga parcial: ${warnings.join(" | ")}` : "");
+      }
+    });
   }, [itemId]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -70,7 +80,7 @@ export default function InventoryItemDetailPage() {
       setItem(refreshed);
       setForm({ movement_type: "ENTRY", quantity: 1, unit_cost: 0, notes: "" });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao movimentar estoque");
+      setError(getErrorMessage(err, "Erro ao movimentar estoque"));
     }
   }
 
@@ -83,7 +93,7 @@ export default function InventoryItemDetailPage() {
       const latest = await fetchItemMovements(itemId);
       setMovements(latest);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao reverter movimentacao");
+      setError(getErrorMessage(err, "Erro ao reverter movimentacao"));
     }
   }
 
@@ -96,35 +106,37 @@ export default function InventoryItemDetailPage() {
 
           {item ? (
             <>
-              <div className="grid gap-4 xl:grid-cols-5">
-                <div className="rounded-[24px] border border-white/70 bg-white/90 p-5 shadow-soft"><div className="text-xs uppercase text-slate-400">Saldo fisico</div><div className="mt-4 text-3xl font-semibold text-slate-950">{item.current_stock}</div></div>
-                <div className="rounded-[24px] border border-white/70 bg-white/90 p-5 shadow-soft"><div className="text-xs uppercase text-slate-400">Reservado</div><div className="mt-4 text-3xl font-semibold text-slate-950">{item.reserved_stock}</div></div>
-                <div className="rounded-[24px] border border-white/70 bg-white/90 p-5 shadow-soft"><div className="text-xs uppercase text-slate-400">Disponivel</div><div className="mt-4 text-3xl font-semibold text-slate-950">{item.available_stock}</div></div>
-                <div className="rounded-[24px] border border-white/70 bg-white/90 p-5 shadow-soft"><div className="text-xs uppercase text-slate-400">Estoque minimo</div><div className="mt-4 text-3xl font-semibold text-slate-950">{item.minimum_stock}</div></div>
-                <div className="rounded-[24px] border border-white/70 bg-white/90 p-5 shadow-soft"><div className="text-xs uppercase text-slate-400">Custo atual</div><div className="mt-4 text-3xl font-semibold text-slate-950">{formatCurrency(item.default_cost)}</div></div>
-              </div>
+              <CompactMetrics
+                items={[
+                  { label: "saldo fisico", value: item.current_stock, icon: Boxes, tone: "blue" },
+                  { label: "reservado", value: item.reserved_stock, icon: ClipboardList, tone: "yellow" },
+                  { label: "disponivel", value: item.available_stock, icon: Boxes, tone: item.available_stock <= item.minimum_stock ? "red" : "green" },
+                  { label: "estoque minimo", value: item.minimum_stock, icon: TriangleAlert, tone: "default" },
+                  { label: "custo atual", value: formatCurrency(item.default_cost), icon: ArrowDownUp, tone: "green" },
+                ]}
+              />
 
               <div className="grid gap-6 xl:grid-cols-[0.82fr_1.18fr]">
                 <Panel title="Nova movimentacao" description="Ajustes manuais, entradas e saidas administrativas.">
                   <form className="grid gap-3" onSubmit={handleSubmit}>
-                    <select className="h-12 rounded-2xl border border-slate-300 px-4" value={form.movement_type} onChange={(e) => setForm({ ...form, movement_type: e.target.value })}>
+                    <select className="field-base" value={form.movement_type} onChange={(e) => setForm({ ...form, movement_type: e.target.value })}>
                       <option value="ENTRY">Entrada</option>
                       <option value="EXIT">Saida</option>
                       <option value="ADJUSTMENT">Ajuste</option>
                       <option value="LOSS">Perda</option>
                       <option value="RETURN">Devolucao</option>
                     </select>
-                    <input className="h-12 rounded-2xl border border-slate-300 px-4" type="number" min="0.01" step="0.01" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: Number(e.target.value) })} />
-                    <input className="h-12 rounded-2xl border border-slate-300 px-4" type="number" min="0" step="0.01" value={form.unit_cost} onChange={(e) => setForm({ ...form, unit_cost: Number(e.target.value) })} />
-                    <textarea className="min-h-24 rounded-2xl border border-slate-300 px-4 py-3" placeholder="Observacoes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-                    <button className="h-12 rounded-2xl bg-brand-600 px-4 text-sm font-semibold text-white" type="submit">Registrar</button>
+                    <input className="field-base" type="number" min="0.01" step="0.01" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: Number(e.target.value) })} />
+                    <input className="field-base" type="number" min="0" step="0.01" value={form.unit_cost} onChange={(e) => setForm({ ...form, unit_cost: Number(e.target.value) })} />
+                    <textarea className="textarea-base min-h-24" placeholder="Observacoes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+                    <button className="button-primary h-12" type="submit">Registrar</button>
                   </form>
                 </Panel>
 
                 <Panel title="Historico de movimentacoes" description="Entradas, saidas, uso em OS e ajustes de saldo.">
                   <div className="space-y-3">
                     {movements.map((movement) => (
-                      <div key={movement.id} className="rounded-[22px] border border-slate-200 bg-white p-4">
+                      <div key={movement.id} className="surface p-4">
                         <div className="flex items-center justify-between gap-3">
                           <div className="flex items-center gap-3">
                             <div className="grid h-10 w-10 place-items-center rounded-2xl bg-sky-50 text-sky-700"><ArrowDownUp className="h-4 w-4" /></div>
@@ -147,7 +159,7 @@ export default function InventoryItemDetailPage() {
                         {movement.notes ? <div className="mt-2 text-sm text-slate-500">{movement.notes}</div> : null}
                         <div className="mt-3 flex gap-2">
                           {!movement.reversed_at ? (
-                            <button className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700" type="button" onClick={() => handleReverseMovement(movement.id)}>
+                            <button className="button-secondary h-9 px-3 text-xs" type="button" onClick={() => handleReverseMovement(movement.id)}>
                               Reverter
                             </button>
                           ) : (

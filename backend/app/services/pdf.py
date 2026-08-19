@@ -1,11 +1,17 @@
 from io import BytesIO
+from pathlib import Path
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
+from app.models.fiscal_invoice import FiscalInvoice
 from app.models.quote import Quote
 from app.models.work_order import WorkOrder
+from app.services.docx import work_order_docx
 
 
 def _base_canvas(buffer: BytesIO, title: str) -> canvas.Canvas:
@@ -17,7 +23,7 @@ def _base_canvas(buffer: BytesIO, title: str) -> canvas.Canvas:
     return pdf
 
 
-def work_order_pdf(work_order: WorkOrder) -> bytes:
+def _legacy_work_order_pdf(work_order: WorkOrder) -> bytes:
     buffer = BytesIO()
     pdf = _base_canvas(buffer, f"OS {work_order.code}")
     lines = [
@@ -41,6 +47,44 @@ def work_order_pdf(work_order: WorkOrder) -> bytes:
     pdf.showPage()
     pdf.save()
     return buffer.getvalue()
+
+
+def _latest_invoice(work_order: WorkOrder) -> FiscalInvoice | None:
+    if not work_order.fiscal_invoices:
+        return None
+    return max(work_order.fiscal_invoices, key=lambda invoice: invoice.created_at)
+
+
+def _docx_based_work_order_pdf(work_order: WorkOrder) -> bytes | None:
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice:
+        return None
+
+    with TemporaryDirectory(prefix="clinserv-os-") as temp_dir:
+        temp_path = Path(temp_dir)
+        docx_path = temp_path / f"{work_order.code}.docx"
+        pdf_path = temp_path / f"{work_order.code}.pdf"
+        docx_path.write_bytes(work_order_docx(work_order))
+        command = [
+            soffice,
+            "--headless",
+            "--convert-to",
+            "pdf",
+            "--outdir",
+            str(temp_path),
+            str(docx_path),
+        ]
+        result = subprocess.run(command, check=False, capture_output=True, text=True, timeout=60)
+        if result.returncode != 0 or not pdf_path.exists():
+            return None
+        return pdf_path.read_bytes()
+
+
+def work_order_pdf(work_order: WorkOrder) -> bytes:
+    generated = _docx_based_work_order_pdf(work_order)
+    if generated:
+        return generated
+    return _legacy_work_order_pdf(work_order)
 
 
 def quote_pdf(quote: Quote) -> bytes:

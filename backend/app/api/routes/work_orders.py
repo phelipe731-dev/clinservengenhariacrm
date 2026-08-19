@@ -15,6 +15,7 @@ from app.models.work_order_reservation import WorkOrderReservation
 from app.models.work_order import WorkOrder
 from app.schemas.inventory import WorkOrderPartCreate, WorkOrderPartRead, WorkOrderReservationCreate, WorkOrderReservationRead
 from app.schemas.work_orders import WorkOrderCreate, WorkOrderDetail, WorkOrderRead, WorkOrderUpdate
+from app.services.docx import work_order_docx
 from app.services.operations import (
     add_work_order_part,
     create_work_order_code,
@@ -34,16 +35,38 @@ def list_work_orders(
     q: str | None = None,
     db: Session = Depends(get_db),
     _: User = Depends(require_roles(UserRole.ADMIN, UserRole.GESTOR, UserRole.TECNICO, UserRole.FINANCEIRO)),
-) -> list[WorkOrder]:
+) -> list[WorkOrderRead]:
     query = select(WorkOrder).order_by(WorkOrder.opened_at.desc())
     if q:
         like = f"%{q.strip()}%"
         query = query.where(or_(WorkOrder.code.ilike(like), WorkOrder.reported_issue.ilike(like)))
     work_orders = list(db.scalars(query))
-    status_map = work_orders_parts_status_map(db, [work_order.id for work_order in work_orders])
+    try:
+        status_map = work_orders_parts_status_map(db, [work_order.id for work_order in work_orders])
+    except Exception:
+        status_map = {}
     return [
         WorkOrderRead(
-            **WorkOrderRead.model_validate(work_order).model_dump(exclude={"parts_status"}),
+            id=work_order.id,
+            code=work_order.code,
+            customer_id=work_order.customer_id,
+            unit_id=work_order.unit_id,
+            equipment_id=work_order.equipment_id,
+            demand_id=work_order.demand_id,
+            technician_id=work_order.technician_id,
+            status=work_order.status,
+            reported_issue=work_order.reported_issue,
+            inspection_notes=work_order.inspection_notes,
+            diagnosis=work_order.diagnosis,
+            probable_cause=work_order.probable_cause,
+            recommended_service=work_order.recommended_service,
+            executed_service=work_order.executed_service,
+            technical_notes=work_order.technical_notes,
+            future_recommendations=work_order.future_recommendations,
+            total_value=float(work_order.total_value or 0),
+            opened_at=work_order.opened_at,
+            service_date=work_order.service_date,
+            concluded_at=work_order.concluded_at,
             parts_status=status_map.get(work_order.id, "SEM_PECAS"),
         )
         for work_order in work_orders
@@ -123,7 +146,26 @@ def get_work_order(
         has_applied_parts=bool(active_parts),
     )
     return WorkOrderDetail(
-        **WorkOrderRead.model_validate(work_order).model_dump(exclude={"parts_status"}),
+        id=work_order.id,
+        code=work_order.code,
+        customer_id=work_order.customer_id,
+        unit_id=work_order.unit_id,
+        equipment_id=work_order.equipment_id,
+        demand_id=work_order.demand_id,
+        technician_id=work_order.technician_id,
+        status=work_order.status,
+        reported_issue=work_order.reported_issue,
+        inspection_notes=work_order.inspection_notes,
+        diagnosis=work_order.diagnosis,
+        probable_cause=work_order.probable_cause,
+        recommended_service=work_order.recommended_service,
+        executed_service=work_order.executed_service,
+        technical_notes=work_order.technical_notes,
+        future_recommendations=work_order.future_recommendations,
+        total_value=total_value,
+        opened_at=work_order.opened_at,
+        service_date=work_order.service_date,
+        concluded_at=work_order.concluded_at,
         customer_name=work_order.customer.legal_name,
         unit_name=work_order.unit.name if work_order.unit else None,
         equipment_name=work_order.equipment.name if work_order.equipment else None,
@@ -163,8 +205,8 @@ def list_work_order_parts(
             reversed_at=part.reversed_at,
             reversed_by_user_id=part.reversed_by_user_id,
             created_at=part.created_at,
-            item_name=part.item.name,
-            item_sku=part.item.sku,
+            item_name=part.item.name if part.item else f"Item #{part.item_id}",
+            item_sku=part.item.sku if part.item else "-",
         )
         for part in work_order.parts
     ]
@@ -381,4 +423,31 @@ def get_work_order_pdf(
         content=work_order_pdf(work_order),
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="{work_order.code}.pdf"'},
+    )
+
+
+@router.get("/{work_order_id}/docx")
+def get_work_order_docx(
+    work_order_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(UserRole.ADMIN, UserRole.GESTOR, UserRole.TECNICO, UserRole.FINANCEIRO)),
+) -> Response:
+    work_order = db.scalar(
+        select(WorkOrder)
+        .where(WorkOrder.id == work_order_id)
+        .options(
+            selectinload(WorkOrder.customer),
+            selectinload(WorkOrder.unit),
+            selectinload(WorkOrder.equipment),
+            selectinload(WorkOrder.technician),
+            selectinload(WorkOrder.parts).selectinload(WorkOrderPart.item),
+            selectinload(WorkOrder.fiscal_invoices),
+        )
+    )
+    if not work_order:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="OS nao encontrada")
+    return Response(
+        content=work_order_docx(work_order),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{work_order.code}.docx"'},
     )

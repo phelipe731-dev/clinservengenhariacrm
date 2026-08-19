@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+psycopg://clinserv:clinserv@localhost:5432/clinserv"
     SECRET_KEY: str = Field(default="change-me-in-production")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 8
-    BACKEND_CORS_ORIGINS: list[str] = ["http://localhost:3000"]
+    BACKEND_CORS_ORIGINS: list[str] = ["http://localhost:3010"]
     BACKEND_CORS_ORIGIN_REGEX: str = r"https?://(localhost|127\.0\.0\.1)(:\d+)?$"
     NFSE_PROVIDER: str = "CUBATAO_NOTA_FISCAL_NACIONAL"
     NFSE_WSDL_URL: str | None = "https://pm-cubatao.smarapd.com.br/tbw/services/NotaFiscalNacional?wsdl"

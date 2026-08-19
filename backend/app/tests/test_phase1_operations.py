@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+from io import BytesIO
+from zipfile import ZipFile
 
 
 def auth_header(client, email: str) -> dict[str, str]:
@@ -128,6 +130,76 @@ def test_schedule_entry_can_be_created(client):
     )
 
     assert response.status_code == 201
+
+
+def test_work_order_docx_uses_template_and_returns_filled_document(client):
+    admin_headers = auth_header(client, "admin@clinserv.com.br")
+    customer = client.post(
+        "/api/customers",
+        json={
+            "legal_name": "Clinica Word",
+            "document": "44.444.444/0001-44",
+            "customer_type": "CLINICA",
+            "address": "Rua Exemplo, 123",
+            "city": "Santos",
+            "state": "SP",
+            "zip_code": "11000-000",
+        },
+        headers=admin_headers,
+    ).json()
+    unit = client.post(
+        "/api/customers/units",
+        json={
+            "customer_id": customer["id"],
+            "name": "Unidade Centro",
+            "address": "Rua Exemplo, 123",
+            "phone": "(13) 3333-0000",
+        },
+        headers=admin_headers,
+    ).json()
+    equipment = client.post(
+        "/api/equipments",
+        json={
+            "customer_id": customer["id"],
+            "unit_id": unit["id"],
+            "name": "Autoclave",
+            "category": "Esterilizacao",
+            "manufacturer": "Cristofoli",
+            "model": "Vitale",
+            "serial_number": "AUTO-123",
+            "asset_tag": "PAT-9",
+        },
+        headers=admin_headers,
+    ).json()
+    work_order = client.post(
+        "/api/work-orders",
+        json={
+            "customer_id": customer["id"],
+            "unit_id": unit["id"],
+            "equipment_id": equipment["id"],
+            "status": "CONCLUIDA",
+            "executed_service": "Troca de resistencia e testes finais.",
+            "technical_notes": "Assinatura do responsável técnico: 18/08/2026. Assinatura do cliente: 18/08/2026.",
+            "future_recommendations": "Garantia de 90 dias.",
+            "total_value": 290.0,
+            "service_date": datetime(2026, 8, 18, 14, 0, tzinfo=timezone.utc).isoformat(),
+            "concluded_at": datetime(2026, 8, 18, 15, 0, tzinfo=timezone.utc).isoformat(),
+        },
+        headers=auth_header(client, "tecnico@clinserv.com.br"),
+    ).json()
+
+    response = client.get(f"/api/work-orders/{work_order['id']}/docx", headers=auth_header(client, "tecnico@clinserv.com.br"))
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+    with ZipFile(BytesIO(response.content)) as generated:
+        document_xml = generated.read("word/document.xml").decode("utf-8")
+
+    assert work_order["code"] in document_xml
+    assert "Clinica Word" in document_xml
+    assert "Unidade Centro" in document_xml
+    assert "Troca de resistencia e testes finais." in document_xml
 
 
 def test_detail_endpoints_return_enriched_labels(client):

@@ -1,6 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-clinserv}
       POSTGRES_USER: ${POSTGRES_USER:-clinserv}
@@ -18,10 +19,11 @@ services:
   backend:
     build:
       context: ./backend
+    restart: unless-stopped
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://clinserv:clinserv@postgres:5432/clinserv}
       SECRET_KEY: ${SECRET_KEY:-replace-with-a-long-random-secret}
-      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-["http://localhost:3000"]}
+      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-["http://localhost:3010"]}
       NFSE_PROVIDER: ${NFSE_PROVIDER:-CUBATAO_NOTA_FISCAL_NACIONAL}
       NFSE_WSDL_URL: ${NFSE_WSDL_URL:-https://pm-cubatao.smarapd.com.br/tbw/services/NotaFiscalNacional?wsdl}
       NFSE_SERVICE_URL: ${NFSE_SERVICE_URL:-https://pm-cubatao.smarapd.com.br/tbw/services/NotaFiscalNacional}
@@ -44,10 +46,16 @@ services:
       NFSE_DEFAULT_INCENTIVO_FISCAL: ${NFSE_DEFAULT_INCENTIVO_FISCAL:-2}
       NFSE_DEFAULT_EXIGIBILIDADE_ISS: ${NFSE_DEFAULT_EXIGIBILIDADE_ISS:-1}
     ports:
-      - "8000:8000"
+      - "8010:8000"
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health').read()\""]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
     command: >
       sh -c "alembic upgrade head &&
              python -m app.db.seed &&
@@ -57,13 +65,17 @@ services:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
+        BACKEND_SERVER_URL: ${BACKEND_SERVER_URL:-http://backend:8000}
+    restart: unless-stopped
     environment:
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
+      BACKEND_SERVER_URL: ${BACKEND_SERVER_URL:-http://backend:8000}
     ports:
-      - "3000:3000"
+      - "3010:3000"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres_data:

@@ -23,7 +23,7 @@ Ajuste obrigatoriamente:
 POSTGRES_PASSWORD=troque-esta-senha
 DATABASE_URL=postgresql+psycopg://clinserv:troque-esta-senha@postgres:5432/clinserv
 SECRET_KEY=gere-uma-chave-longa
-BACKEND_CORS_ORIGINS=["https://seudominio.com.br"]
+BACKEND_CORS_ORIGINS=["https://seudominio.com.br","http://localhost:3010"]
 NEXT_PUBLIC_API_URL=https://seudominio.com.br/api
 ```
 
@@ -49,10 +49,10 @@ docker compose --env-file .env up --build -d
 
 ```bash
 docker compose ps
-curl http://localhost:8000/api/health
+python3 -c "import urllib.request; print(urllib.request.urlopen('http://localhost:8010/api/health').read().decode())"
 ```
 
-Acesse o frontend pela porta `3000`, ou configure um proxy reverso para o dominio.
+Acesse o frontend pela porta `3010`, ou configure um proxy reverso para o dominio.
 
 Usuario inicial:
 
@@ -63,7 +63,16 @@ clinserv123
 
 Troque a senha antes de uso real.
 
-## 5. Primeiro teste fiscal seguro
+## 5. Recuperacao apos reboot
+
+Os servicos usam `restart: unless-stopped`, mas se a VPS reiniciar durante manutencao ou houver rebuild incompleto, rode:
+
+```bash
+cd /home/ubuntu/clinserv
+./scripts/recover.sh
+```
+
+## 6. Primeiro teste fiscal seguro
 
 1. Cadastre um cliente com dados fiscais completos.
 2. Crie uma OS com valor pequeno.

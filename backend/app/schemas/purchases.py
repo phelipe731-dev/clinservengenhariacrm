@@ -25,7 +25,7 @@ class PurchaseCreate(BaseModel):
     status: str = "COTACAO"
     notes: str | None = None
     payment_due_date: date | None = None
-    items: list[PurchaseItemCreate]
+    items: list[PurchaseItemCreate] = Field(min_length=1)
 
 
 class PurchaseInstallmentCreate(BaseModel):

@@ -1,6 +1,6 @@
 # Deploy Operacional
 
-Fluxo pensado para trabalhar direto na VPS em `/home/ubuntu/clinserv` e refletir as alteracoes em producao com `docker compose`.
+Fluxo pensado para trabalhar direto na VPS em `/home/ubuntu/clinserv` e refletir as alteracoes em producao com Docker Compose.
 
 ## Portas atuais
 
@@ -35,27 +35,34 @@ cd /home/ubuntu/clinserv
 ./publish.sh all
 ```
 
+Se a VPS reiniciar e o CRM nao voltar sozinho:
+
+```bash
+cd /home/ubuntu/clinserv
+./scripts/recover.sh
+```
+
 ## Comandos uteis
 
 Ver status:
 
 ```bash
 cd /home/ubuntu/clinserv
-docker compose ps
+./scripts/docker-compose.sh ps
 ```
 
 Ver logs do frontend:
 
 ```bash
 cd /home/ubuntu/clinserv
-sudo docker compose logs -f frontend
+./scripts/docker-compose.sh logs -f frontend
 ```
 
 Ver logs do backend:
 
 ```bash
 cd /home/ubuntu/clinserv
-sudo docker compose logs -f backend
+./scripts/docker-compose.sh logs -f backend
 ```
 
 Testar API:
@@ -67,8 +74,9 @@ python3 -c "import urllib.request; print(urllib.request.urlopen('http://localhos
 
 ## Observacoes
 
-- O script usa `sudo docker compose`, porque hoje o usuario `ubuntu` nao esta no grupo `docker`.
+- O wrapper `scripts/docker-compose.sh` usa `docker compose` direto quando possivel e cai para `sudo` automaticamente quando necessario.
 - O script nao altera `.env`.
 - O script nao remove volumes nem banco.
 - O backend executa migrations automaticamente ao subir.
 - Alteracao de `NEXT_PUBLIC_API_URL` exige rebuild do frontend.
+- Os servicos do Compose usam `restart: unless-stopped` para reduzir falhas apos reboot.

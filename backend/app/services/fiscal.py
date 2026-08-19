@@ -214,6 +214,51 @@ def _find_first_text(root: ET.Element, name: str) -> str:
     return ""
 
 
+def _find_all_texts(root: ET.Element, names: set[str]) -> list[str]:
+    values: list[str] = []
+    for element in root.iter():
+        if _local_name(element.tag) in names:
+            text = (element.text or "").strip()
+            if text:
+                values.append(text)
+    return values
+
+
+def validate_work_order_for_nfse(work_order: WorkOrder) -> list[str]:
+    errors: list[str] = []
+    customer = work_order.customer
+
+    if work_order.status != "CONCLUIDA":
+        errors.append("A OS precisa estar com status CONCLUIDA para emitir NFS-e")
+    if not work_order.concluded_at and not work_order.service_date:
+        errors.append("A OS precisa ter data de conclusao ou data de atendimento")
+    if not work_order.total_value or float(work_order.total_value) <= 0:
+        errors.append("A OS precisa ter valor para emitir NFS-e")
+
+    service_description = work_order.executed_service or work_order.recommended_service or work_order.reported_issue
+    if not service_description:
+        errors.append("A OS precisa ter servico executado, recomendado ou defeito relatado")
+
+    if not customer:
+        errors.append("Cliente da OS nao carregado")
+        return errors
+
+    customer_document = _digits(customer.document)
+    if len(customer_document) not in {11, 14}:
+        errors.append("Cliente precisa ter CPF ou CNPJ valido para emissao")
+    if not customer.legal_name:
+        errors.append("Cliente precisa ter razao social para emissao")
+    if not customer.address:
+        errors.append("Cliente precisa ter endereco para emissao")
+    if not customer.city:
+        errors.append("Cliente precisa ter cidade para emissao")
+    if not customer.state:
+        errors.append("Cliente precisa ter UF para emissao")
+    if not customer.zip_code:
+        errors.append("Cliente precisa ter CEP para emissao")
+    return errors
+
+
 def _invoice_customer_warnings(invoice: FiscalInvoice) -> list[str]:
     warnings: list[str] = []
     customer = invoice.work_order.customer if invoice.work_order else None
@@ -231,6 +276,8 @@ def _invoice_customer_warnings(invoice: FiscalInvoice) -> list[str]:
 def validate_fiscal_invoice_xml(invoice: FiscalInvoice) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
+    if invoice.work_order:
+        errors.extend(validate_work_order_for_nfse(invoice.work_order))
     xml_payload = invoice.provider_request_xml or ""
     if not xml_payload.strip():
         return ["XML de envio nao gerado"], warnings
@@ -316,6 +363,28 @@ def build_work_order_nfse_xml(work_order: WorkOrder) -> str:
     return build_enviar_lote_rps_xml(work_order, rps_number=work_order.id, lote_number=work_order.id)
 
 
+def _provider_response_errors(response_xml: str) -> list[str]:
+    if not response_xml.strip():
+        return ["Resposta vazia do provedor"]
+    try:
+        root = ET.fromstring(response_xml)
+    except ET.ParseError:
+        lowered = response_xml.lower()
+        if "erro" in lowered or "reje" in lowered:
+            return [response_xml.strip()]
+        return []
+
+    errors = _find_all_texts(root, {"Mensagem", "MensagemRetorno", "Correcao", "Descricao", "faultstring"})
+    codes = _find_all_texts(root, {"Codigo", "CodigoErro"})
+    combined: list[str] = []
+    for value in errors:
+        combined.append(value)
+    for value in codes:
+        if value not in combined:
+            combined.append(value)
+    return combined
+
+
 def create_work_order_nfse_draft(db: Session, work_order: WorkOrder, current_user: User) -> FiscalInvoice:
     existing = db.scalar(
         select(FiscalInvoice)
@@ -328,6 +397,9 @@ def create_work_order_nfse_draft(db: Session, work_order: WorkOrder, current_use
         FiscalInvoiceStatus.AUTORIZADA.value,
     }:
         raise ValueError("Ja existe uma NFS-e ativa para esta OS")
+    validation_errors = validate_work_order_for_nfse(work_order)
+    if validation_errors:
+        raise ValueError("; ".join(validation_errors))
 
     service_description = work_order.executed_service or work_order.recommended_service or work_order.reported_issue
     if not service_description:
@@ -382,11 +454,18 @@ def send_fiscal_invoice(invoice: FiscalInvoice) -> FiscalInvoice:
         timeout=settings.NFSE_HTTP_TIMEOUT_SECONDS,
     )
     invoice.provider_response_xml = extract_soap_return(response.text)
-    if response.is_success:
-        invoice.status = FiscalInvoiceStatus.PENDENTE_ENVIO.value
-    else:
+    if not response.is_success:
         invoice.status = FiscalInvoiceStatus.ERRO.value
         invoice.error_message = f"HTTP {response.status_code}"
+        return invoice
+
+    provider_errors = _provider_response_errors(invoice.provider_response_xml or "")
+    if provider_errors:
+        invoice.status = FiscalInvoiceStatus.REJEITADA.value
+        invoice.error_message = "; ".join(provider_errors[:5])
+    else:
+        invoice.status = FiscalInvoiceStatus.PENDENTE_ENVIO.value
+        invoice.error_message = None
     return invoice
 
 

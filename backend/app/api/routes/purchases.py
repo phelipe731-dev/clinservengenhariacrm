@@ -177,6 +177,8 @@ def create_purchase(
     supplier = db.get(Supplier, payload.supplier_id)
     if not supplier:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fornecedor nao encontrado")
+    if not payload.items:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A compra precisa ter pelo menos um item")
     purchase = Purchase(
         code=create_purchase_code(db),
         supplier_id=payload.supplier_id,

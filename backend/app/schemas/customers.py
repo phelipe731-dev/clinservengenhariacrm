@@ -89,6 +89,14 @@ class CustomerUnitCreate(BaseModel):
     notes: str | None = None
 
 
+class CustomerUnitUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=160)
+    address: str | None = None
+    contact_name: str | None = None
+    phone: str | None = None
+    notes: str | None = None
+
+
 class CustomerUnitRead(CustomerUnitCreate):
     id: int
     created_at: datetime

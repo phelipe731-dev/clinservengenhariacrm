@@ -31,7 +31,7 @@ class QuoteBase(BaseModel):
     notes: str | None = None
     payment_terms: str | None = None
     discount_value: float = 0
-    items: list[QuoteItemCreate]
+    items: list[QuoteItemCreate] = Field(min_length=1)
 
 
 class QuoteCreate(QuoteBase):

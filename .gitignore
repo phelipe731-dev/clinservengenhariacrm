@@ -18,3 +18,5 @@ tmp/
 *.xml
 *.zip
 *.rar
+/.orca/
+/modelo-os.docx
