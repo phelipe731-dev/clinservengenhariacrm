@@ -40,9 +40,32 @@ Mantenha `NFSE_SEND_ENABLED=false` ate validar o preview XML em uma OS real.
 
 ## 3. Subir containers
 
+### Caminho recomendado: imagem pronta
+
+Compile o frontend fora da VPS pequena e publique a imagem em um registry. Depois configure no `.env`:
+
+```env
+FRONTEND_IMAGE=ghcr.io/SEU_USUARIO/clinserv-frontend:main
+```
+
+Na VPS, publique sem rebuild:
+
 ```bash
 docker compose --env-file .env config
-docker compose --env-file .env up --build -d
+sudo docker compose --env-file .env pull frontend
+sudo docker compose --env-file .env up -d --no-build frontend
+```
+
+Esse caminho troca a imagem do frontend sem rodar `next build` na VPS.
+
+### Caminho local na VPS
+
+Use apenas quando precisar compilar na propria VPS. Ele pode demorar bastante em instancias com cerca de 1 GiB de RAM.
+
+```bash
+docker compose --env-file .env config
+DOCKER_BUILDKIT=1 sudo docker compose --env-file .env build frontend
+sudo docker compose --env-file .env up -d --no-deps frontend
 ```
 
 ## 4. Validar

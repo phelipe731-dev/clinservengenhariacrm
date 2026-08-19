@@ -17,6 +17,9 @@
   --primary-soft: #e6f3fb;
   --accent: #0f766e;
   --danger: #ef4444;
+  --font-display: "Segoe UI", Arial, sans-serif;
+  --font-body: "Segoe UI", Arial, sans-serif;
+  --font-mono: "Cascadia Code", "Consolas", monospace;
 }
 
 * {
