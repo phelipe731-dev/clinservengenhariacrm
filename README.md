@@ -20,6 +20,35 @@ docker compose up --build
 
 O backend executa migrations, cria o usuario inicial e inicia a API.
 
+Portas expostas na VPS por padrao:
+
+- Frontend: `3010`
+- Backend/API: `8010`
+
+O frontend pode consumir a API pelo mesmo host via `/api`, com proxy interno para o backend no Docker.
+
+## Atualizacao na VPS
+
+Se voce estiver trabalhando direto em `/home/ubuntu/clinserv` e quiser refletir mudancas em producao:
+
+```bash
+./publish.sh frontend
+```
+
+Para publicar backend:
+
+```bash
+./publish.sh backend
+```
+
+Para rebuildar tudo:
+
+```bash
+./publish.sh all
+```
+
+Instrucoes operacionais curtas estao em `DEPLOY.md`.
+
 ## Usuario Inicial
 
 - E-mail: `admin@clinserv.com.br`
