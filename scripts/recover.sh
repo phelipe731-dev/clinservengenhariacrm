@@ -11,8 +11,27 @@ if [[ ! -f .env ]]; then
   exit 1
 fi
 
-echo "Recovering Clinserv CRM services after reboot..."
-"$COMPOSE_SH" up -d postgres backend frontend
+BUILD_FLAG=""
+
+case "${1:-}" in
+  "" )
+    ;;
+  --build)
+    BUILD_FLAG="--build"
+    ;;
+  *)
+    echo "Usage: ./scripts/recover.sh [--build]" >&2
+    exit 1
+    ;;
+esac
+
+if [[ -n "$BUILD_FLAG" ]]; then
+  echo "Recovering Clinserv CRM services after reboot with local rebuild..."
+else
+  echo "Recovering Clinserv CRM services after reboot..."
+  echo "Using the last built images. To publish the latest local code, run ./publish.sh all or ./scripts/recover.sh --build."
+fi
+"$COMPOSE_SH" up -d ${BUILD_FLAG:+$BUILD_FLAG} postgres backend frontend
 
 echo
 echo "Compose status:"

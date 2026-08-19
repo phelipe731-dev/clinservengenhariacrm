@@ -53,6 +53,12 @@ Se a VPS reiniciar e o CRM nao voltar sozinho, execute:
 ./scripts/recover.sh
 ```
 
+Se voce quiser religar os servicos e reconstruir as imagens com o codigo local mais recente:
+
+```bash
+./scripts/recover.sh --build
+```
+
 Instrucoes operacionais curtas estao em `DEPLOY.md`.
 
 ## Usuario Inicial

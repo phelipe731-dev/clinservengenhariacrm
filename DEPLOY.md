@@ -42,6 +42,13 @@ cd /home/ubuntu/clinserv
 ./scripts/recover.sh
 ```
 
+Se precisar religar os servicos e ao mesmo tempo publicar o codigo local mais recente:
+
+```bash
+cd /home/ubuntu/clinserv
+./scripts/recover.sh --build
+```
+
 ## Comandos uteis
 
 Ver status:

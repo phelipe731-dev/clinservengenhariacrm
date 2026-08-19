@@ -72,6 +72,13 @@ cd /home/ubuntu/clinserv
 ./scripts/recover.sh
 ```
 
+Se o codigo local tiver mudado e voce quiser religar ja com rebuild das imagens:
+
+```bash
+cd /home/ubuntu/clinserv
+./scripts/recover.sh --build
+```
+
 ## 6. Primeiro teste fiscal seguro
 
 1. Cadastre um cliente com dados fiscais completos.
